@@ -46,12 +46,12 @@ TUTORIALS = [
                "predicted without sensors (Kirchgässner et al., ID based split).",
          goals=["load a stored model and test it", "read MAE, RMSE, R² and the largest error per output",
                 "relate the errors to the window length and the thermal memory"],
-         steps=["Workflow: the chain data → windows (W = 1000 samples) → DNN → errors; Training = 0 loads "
+         steps=["Workflow: the chain data → windows (W = 1000 samples) → DNN → errors; Load stored weights uses "
                 "mdl/mdl_DNN_Tutorial_3.",
                 "Inputs › Signals: the stator temperatures follow the currents within minutes, the magnet much "
                 "slower.",
                 "Theory › Data & windows: compare the window span with the memory τ of each output.",
-                "Run (20 – 45 s on a CPU, a few seconds with Device = GPU), then Results."],
+                "Select Predict and inspect each output in Results."],
          look="With the stored DNN: R² = 0.90 and a mean absolute error of 2.2 K averaged over the four "
               "temperatures; the largest single error is 17.4 K, on the magnet (T_rm). The magnet temperature "
               "T_rm is the hardest output (R² = 0.63) — it is far from the measured stator quantities and has the "
@@ -64,17 +64,17 @@ TUTORIALS = [
                "mdl/mdl_CNN_Tutorial_3); the PyDTS paper found the CNN to be the best model for this task.",
          goals=["compare two architectures on the same split", "read the network size in Theory › Network"],
          steps=["Theory › Network: the CNN shares its filters over time; compare its weights with the DNN.",
-                "Run and compare the key figures with the DNN tutorial."],
+                "Select Predict and compare the key figures with the DNN tutorial."],
          look="With the stored CNN: mean absolute error 1.7 K (DNN: 2.2 K), RMSE 2.0 K (DNN: 2.8 K) and R² = "
               "0.93 (DNN: 0.90) — the CNN is better on every output, most on the magnet (R² 0.73 vs 0.63), whose "
               "slow heating the shared filters capture better. Compare the outputs one by one in Results › "
-              "Accuracy; the Results browser keeps both runs.",
+              "Accuracy. Saved runs keeps both runs.",
          exercise=["Which output gains most from the CNN, and why (fast vs slow thermal paths)?"]),
     dict(id='t1_denoise', mode=0, level='Beginner', minutes=5, base='Tutorial_1', changes={},
          title="Denoising / energy disaggregation (Tutorial 1)",
          story="The total power of a house (AMPds2) is split into the consumption of single appliances with a CNN.",
          goals=["read multi-output errors", "see the on/off accuracy (ACC, F1)"],
-         steps=["Inputs › Signals: total power and appliance powers.", "Run, then Results › Time series."],
+         steps=["Inputs › Signals: total power and appliance powers.", "Select Predict, then open Results › Time series."],
          look="Results › Accuracy lists MAE, F1 and ACC per appliance — compare appliances with clear on/off cycles "
               "with small, continuous loads.",
          exercise=["Change the window length and compare the errors."]),
@@ -82,18 +82,18 @@ TUTORIALS = [
          title="Load forecasting (Tutorial 2)",
          story="Electric power consumption of a city is predicted from its own past with a DNN on a one-day window.",
          goals=["understand the window of a forecast"],
-         steps=["Theory › Data & windows: one window spans 144 samples (one day of 10-min data).", "Run."],
+         steps=["Theory › Data & windows: one window spans 144 samples (one day of 10-min data).", "Select Predict."],
          look="Compare measured and predicted power in Results › Time series, especially at the daily peaks.",
          exercise=["Try the LSTM model."]),
     dict(id='t5_degradation', mode=0, level='Intermediate', minutes=5, base='Tutorial_5', changes={},
          title="Battery degradation (Tutorial 5)",
          story="Capacity of eVTOL battery cells over their cycles is predicted with an LSTM.",
-         goals=["model slow degradation trends"], steps=["Run, then Results › Time series."],
+         goals=["model slow degradation trends"], steps=["Select Predict, then open Results › Time series."],
          look="Check in Results › Time series how closely the slow capacity fade is followed.", exercise=[]),
     dict(id='t6_crossdomain', mode=0, level='Intermediate', minutes=5, base='Tutorial_6', changes={},
          title="Cross-domain modelling (Tutorial 6)",
          story="The DC current of an electric vehicle is predicted from driving and heating data with an LSTM.",
-         goals=["model a vehicle quantity from other domains"], steps=["Run, then Results."],
+         goals=["model a vehicle quantity from other domains"], steps=["Select Predict to open Results."],
          look="Results › Error shows when the largest deviations occur.", exercise=[]),
 ]
 

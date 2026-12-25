@@ -22,6 +22,8 @@ its colour on every chart).
 #######################################################################################################################
 # Import libs
 #######################################################################################################################
+from html import escape
+from pathlib import Path
 import re
 import sys
 
@@ -66,7 +68,7 @@ _axis = dict(gridcolor=GRID, gridwidth=1, linecolor=AXIS, zerolinecolor=AXIS, ti
              exponentformat='power', separatethousands=True,              # 10⁻⁴ instead of SI suffixes like 100µ
              tickfont=dict(color=INK2, size=12), title=dict(font=dict(color=INK2, size=13)), automargin=True)
 pio.templates['gui'] = go.layout.Template(layout=dict(
-    font=dict(family='system-ui, -apple-system, "Segoe UI", sans-serif', color=INK, size=13),
+    font=dict(family='Source Sans 3, Source Sans Pro, sans-serif', color=INK, size=14),
     paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor=SURFACE, colorway=SERIES,
     xaxis=_axis, yaxis=_axis, margin=dict(l=10, r=10, t=84, b=10),
     # title in the first row of the top margin, legend in the second row (they never overlap)
@@ -279,80 +281,25 @@ CAT_TINT = {'blue': ('#f3f7fd', '#2a78d6'), 'amber': ('#fdf8ec', '#eda100'), 'vi
 
 
 def inject_css():
-    """Shared CSS of the GUI: tinted cards with a left accent, separators between grid columns inside a card,
-    a readable minimum size of captions and the hover underline of explained terms."""
-    css = []
-
-    def fields(pre=''):
-        """Selector of the frames of all editable fields (Streamlit >= 1.66 with react-aria widgets; the older
-        baseweb frames are kept for older Streamlit versions)."""
-        fr = ['div[data-testid="stTextInputRootElement"]', 'div[data-testid="stNumberInputContainer"]',
-              'div[data-testid="stTextAreaRootElement"]', 'div[data-testid="stTextArea"] div:has(> textarea)',
-              'div[data-testid="stSelectbox"] .e1oobldh0', 'div[data-testid="stSelectbox"] div:has(> input)',
-              'div[data-testid="stMultiSelect"] .ew56mvo0',
-              'div[data-testid="stMultiSelect"] div:has(> div[data-testid="stMultiSelectTagsContainer"])',
-              'div[data-testid="stDateInputField"]', 'div[data-testid="stTimeInput"] div:has(> input)',
-              'div[data-baseweb="input"]', 'div[data-baseweb="select"]>div', 'div[data-baseweb="textarea"]']
-        return ','.join(f'{pre} {f}'.strip() for f in fr)
-
-    # fields outside the cards: white with a thin border instead of the grey of the theme
-    css.append(f'{fields()}{{background:#ffffff !important;border-color:#c9c7bf !important;}}')
-    for role, (bg, acc) in CAT_TINT.items():
-        k = f'div[class*="st-key-card-{role}-"]'
-        css.append(f'{k}{{background:{bg};border-left:4px solid {acc} !important;}}')
-        css.append(f'{k} .card-num{{background:{acc};}}')
-        # editable fields: the card colour, less transparent than the card, with a thin border of the accent
-        css.append(f'{fields(k)}{{background:{acc}1c !important;border-color:{acc}66 !important;}}')
-        css.append(f'{fields(k).replace(",", ":focus-within,")}:focus-within{{border-color:{acc} !important;}}')
-    # inner elements transparent, so the colour of the frame shows through (input, text area, step buttons)
-    css.append('div[data-testid="stTextInputRootElement"] input,div[data-testid="stNumberInputContainer"] input,'
-               'div[data-testid="stNumberInputContainer"] button,div[data-testid="stTextArea"] textarea,'
-               'div[data-testid="stSelectbox"] input,div[data-testid="stMultiSelect"] input,'
-               'div[data-testid="stDateInputField"] input,div[data-baseweb="input"] input,'
-               'div[data-baseweb="base-input"],div[data-baseweb="textarea"] textarea'
-               '{background:transparent !important;}')
-    # a number field (old Streamlit) has an input frame inside its container: one frame only
-    css.append('div[data-testid="stNumberInputContainer"] div[data-baseweb="input"]'
-               '{border:none !important;background:transparent !important;}')
-    css += [
-        'div[class*="st-key-card-"] div[data-testid="stColumn"] + div[data-testid="stColumn"]'
-        '{border-left:1px solid #e1e0d9;padding-left:0.9rem;}',
-        '.card-head{display:flex;align-items:center;gap:0.6rem;margin:0 0 0.2rem 0;font-weight:650;'
-        'font-size:1.05rem;}',
-        '.card-num{color:white;border-radius:50%;min-width:1.6rem;height:1.6rem;display:inline-flex;'
-        'align-items:center;justify-content:center;font-size:0.85rem;font-weight:700;}',
-        '.card-sub{font-size:0.95rem;color:#52514e;margin:0 0 0.4rem 0;}',
-        '.card-line{border-bottom:1px solid #d6d4cc;margin:-0.6rem 0 0.2rem 0;}',
-        'div[data-testid="stCaptionContainer"]{font-size:0.92rem;}',
-        'abbr.term{text-decoration:underline dotted #898781;cursor:help;}',
-        'div[data-testid="stMetric"]{border:1px solid #e1e0d9;border-radius:0.5rem;padding:0.5rem 0.8rem;'
-        'background:#ffffff;height:100%;}',
-        # panels: round white boxes like the cards of the parameters (results, theory, inputs); thin rules
-        # between explanation, content and interpretation
-        'div[class*="st-key-panel-"]{background:#ffffff;border:1px solid #d6d4cc;border-left:6px solid #0b0b0b;'
-        'border-radius:0.75rem;padding:1rem 1.3rem 1.1rem 1.3rem;}',
-        'div[class*="st-key-hide-"]{display:none;}',                 # hidden content of the focus mode
-        # grid: columns of one row start at the same height, charts of a row have the same width
-        'div[class*="st-key-panel-"] div[data-testid="stHorizontalBlock"]{align-items:flex-start;gap:1.5rem;}',
-        'div[class*="st-key-panel-"] .card-head{font-size:1.15rem;}',
-        'div[class*="st-key-panel-"] .card-line{margin:0.1rem 0 0.6rem 0;}',
-        '.panel-read{border-top:1px solid #d6d4cc;margin:0.6rem 0 0.1rem 0;}',
-    ]
-    st.html(f"<style>{''.join(css)}</style>")
+    """Load the workbench styles shared by all pages."""
+    st.html(Path(__file__).with_name('workbench.css'))
 
 
-def card_head(num, title, sub=None, badge=''):
-    """Header strip of a card: number disc, title, optional badge and one line of explanation."""
-    import html as _h
-    n = f'<span class="card-num">{num}</span>' if num not in (None, '') else ''
-    st.markdown(f'<div class="card-head">{n}<span>{_h.escape(str(title))}</span></div>', unsafe_allow_html=True)
+def page_head(title, description=None):
+    """Page title with a short introduction."""
+    st.html(f'<div class="page-heading"><h1>{escape(title)}</h1>'
+            + (f'<p>{escape(description)}</p>' if description else '') + '</div>')
+
+
+def card_head(num, title, sub=None, badge='', icon='tune'):
+    """Shared header band with a numbered step or an outline icon."""
+    mark = (escape(str(num)) if num not in (None, '') else
+            f'<span class="workbench-icon">{escape(icon)}</span>')
+    description = f'<p>{escape(str(sub))}</p>' if sub else ''
+    st.html(f'<div class="card-heading"><span class="card-icon" aria-hidden="true">{mark}</span>'
+            f'<div><h2>{escape(str(title))}</h2>{description}</div></div>')
     if badge:
         st.markdown(badge)
-    if sub:
-        st.markdown(f'<div class="card-sub">{_h.escape(str(sub))}</div>', unsafe_allow_html=True)
-
-
-_CARD_N = {}
 
 
 def card(role='grey', num=None, title=None, sub=None, badge='', key=None):
@@ -373,7 +320,7 @@ def panel_reset():
     return None
 
 
-def panel(title, sub=None, num=None, rule=True):
+def panel(title, sub=None, num=None, icon='show_chart'):
     """
     Round white box of a view (results, theory, inputs), like the cards of the parameters: the title says what the
     box is about, one line below it what it shows, a thin rule, then the content and (results) the interpretation
@@ -387,9 +334,7 @@ def panel(title, sub=None, num=None, rule=True):
     else:
         box = st.container(key=f"panel-{n}")
     with box:
-        card_head(num, title, sub)
-        if rule:
-            st.markdown('<div class="card-line"></div>', unsafe_allow_html=True)    # rule under the explanation
+        card_head(num, title, sub, icon=icon)
     return box
 
 

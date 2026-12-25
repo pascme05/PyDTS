@@ -53,8 +53,32 @@ def path(name, typ):
     return os.path.join(DATA_DIR, f"{name}.{typ}")
 
 
+def channels(name, typ):
+    """Inspect channel labels and output size without reading the full measurement arrays."""
+    filename = path(name, typ)
+    return _channels(filename, os.path.getmtime(filename))
+
+
+@st.cache_data(show_spinner=False)
+def _channels(filename, mtime):
+    if filename.lower().endswith('.mat'):
+        import scipy.io
+        labels = scipy.io.loadmat(filename, variable_names=['labelInp', 'labelOut'])
+        shapes = {name: shape for name, shape, _ in scipy.io.whosmat(filename)}
+        return ([str(s).strip() for s in labels['labelInp']], [str(s).strip() for s in labels['labelOut']],
+                shapes['output'][0])
+
+    import openpyxl
+    workbook = openpyxl.load_workbook(filename, read_only=True, data_only=True)
+    try:
+        x, y = workbook['input'], workbook['output']
+        return next(x.values), next(y.values), y.max_row - 1 if y.max_row else None
+    finally:
+        workbook.close()
+
+
 @st.cache_data(show_spinner="Loading dataset …", max_entries=6)
-def _read(filename, _mtime):
+def _read(filename, mtime):
     """(X, y, units of X, units of y) of a dataset file, like src/data/loadData.py."""
     if filename.lower().endswith('.mat'):
         import scipy.io

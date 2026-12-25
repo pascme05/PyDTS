@@ -14,18 +14,20 @@
 # Function Description
 #######################################################################################################################
 """
-Page of one operating mode with the views workflow (if defined), parameters, inputs, run and results.
+Three guided steps per method, with detailed controls and diagnostics in Expert mode.
 """
 
 #######################################################################################################################
 # Import libs
 #######################################################################################################################
 from gui import adapter as A
-from gui.core import files, forms, theory, workflow
+from gui.core import files, forms, style, theory, workflow
 from gui.core import viz_inputs as vi
 from gui.core import viz_results as vr
+from gui.views import concept, prediction
 from gui.views.project import files_form, file_groups, active_files
 
+from html import escape
 import os
 
 import streamlit as st
@@ -34,7 +36,16 @@ VIEW_ICONS = {'Workflow': ':material/account_tree:', 'Parameters': ':material/tu
               'Theory': ':material/function:', 'Run': ':material/play_arrow:', 'Results': ':material/monitoring:'}
 
 
+SIMPLE_VIEWS = ['Concept', 'Inputs', 'Results']
+SIMPLE_LABELS = {'Concept': ':material/lightbulb: 1 · Concept', 'Inputs': ':material/edit_note: 2 · Inputs',
+                 'Results': ':material/monitoring: 3 · Results'}
+
+
 def views(m):
+    if not forms.expert():
+        return SIMPLE_VIEWS
+    if m == 0:
+        return ['Run', 'Results', 'Parameters', 'Inputs', 'Workflow', 'Theory']
     return (['Workflow'] if m in workflow.WORKFLOWS else []) + ['Parameters', 'Inputs'] + \
         (['Theory'] if m in theory.THEORY else []) + ['Run', 'Results']
 
@@ -51,13 +62,13 @@ def theory_view(m):
 #######################################################################################################################
 def parameters(m):
     d = A.MODES[m]
-    c1, c2 = st.columns([5, 1])
-    with c2:
-        forms.reset_section(d['section'])
-    forms.section(d['section'])
-    for sec in d.get('extra', []):
-        st.markdown(f"##### {sec}")
-        forms.section(sec)
+    labels = {'Dat': 'Datasets and preprocessing', 'Par': 'Model and windows', 'Mdl': 'Training and features'}
+    for sec in [d['section'], *d.get('extra', [])]:
+        with style.panel(labels.get(sec, sec), icon='tune'):
+            forms.section(sec)
+            if sec == d['section']:
+                forms.reset_section(sec)
+
 
 
 #######################################################################################################################
@@ -65,8 +76,9 @@ def parameters(m):
 #######################################################################################################################
 def inputs(m):
     cfg = forms.cfg()
-    with st.expander("Input files", expanded=False):
-        files_form(cfg, upload=False)
+    if active_files(cfg):
+        with st.expander("Input files"):
+            files_form(cfg, upload=False)
     if m in vi.INPUTS:
         vi.INPUTS[m](cfg)
         return
@@ -89,7 +101,7 @@ def inputs(m):
 def _summary(m):
     cfg = forms.cfg()
     G = cfg[A.RUN_SECTION]
-    rows = [('Simulation', f"{G.get('Name', '')}  →  {os.path.relpath(A.results_root(cfg), A.ROOT)}/")]
+    rows = [('Run', f"{G.get('name', '')}  →  {os.path.relpath(A.results_root(cfg), A.ROOT)}/")]
     rows += [(label, str(G.get(var))) for var, kind, label, _ in active_files(cfg)]
     if A.MODES[m].get('sub'):
         rows.append(('Sub-mode', forms.option_label(*A.MODES[m]['sub'])))
@@ -98,39 +110,68 @@ def _summary(m):
 
 def run_view(m):
     cfg = forms.cfg()
-    c1, c2 = st.columns([3, 2])
-    with c1:
-        with st.container(border=True):
-            st.markdown("**Run settings**")
-            for k, v in _summary(m):
-                st.markdown(f"<span style='color:#52514e'>{k}</span> &nbsp; {v}", unsafe_allow_html=True)
-    with c2:
-        start = st.button(f"Run {A.MODES[m]['title']}", type='primary', icon=':material/play_arrow:',
-                          width='stretch', key=f"run|{m}")
-        st.caption("The simulation runs locally in this process; the console output is streamed below.")
+    problem = None
+    if m == 0 or not forms.expert():
+        problem = prediction.editor(cfg, m)
+        if problem:
+            st.warning(problem, icon=':material/warning:')
+    else:
+        with style.panel("Run settings", icon='play_arrow'):
+            for label, value in _summary(m):
+                st.html(f'<div class="run-setting"><strong>{escape(label)}</strong><span>{escape(value)}</span></div>')
+    exp = cfg['Exp']
+    action_label = {1: "Optimise model", 2: "Run grid search"}.get(m, "Predict")
+    if m == 0 and exp['train']:
+        action_label = "Train and predict" if exp['test'] else "Train model"
+    previous = st.session_state.runs.get(m)
+    if problem:
+        status_text = "Check your settings before running."
+    elif previous is None:
+        status_text = "Ready to run."
+        if m == 0 and not exp['train']:
+            status_text = f"Ready to predict with {cfg['Par']['model']} · {exp['name']}."
+    elif previous.get('setup') != cfg:
+        status_text = "Settings changed since the latest run in this session."
+    elif previous.get('error'):
+        status_text = "The latest run ended with an error."
+    else:
+        status_text = "The latest run used these settings."
 
+    console = st.container()
+    with st.container(key='run-action'):
+        info, action = st.columns([3, 1], vertical_alignment='center')
+        info.caption(status_text)
+        start = action.button(action_label, disabled=bool(problem), type='primary', icon=':material/play_arrow:',
+                              width='stretch', key=f"run|{m}")
     if start:
-        from gui.core.runner import run_mode
-        with st.status(f"Running {A.MODES[m]['title']} …", expanded=True) as status:
-            box = st.empty()
-            run = run_mode(cfg, m, forms.schema(), stream=lambda txt: box.code(txt[-8000:], language=None,
-                                                                                height=380))
-            if run['error']:
-                status.update(label=f"Stopped with an error after {run['duration']:.1f} s", state='error')
-            else:
-                status.update(label=f"Finished in {run['duration']:.1f} s", state='complete', expanded=False)
-        st.session_state.runs[m] = run
-        try:
-            files.save_run(run)
-        except Exception as e:
-            st.warning(f"The run could not be stored for the results browser: {e}")
-        if not run['error']:
-            st.session_state[f"goto|{m}"] = 'Results'
-            st.rerun()
+        with console:
+            _run(cfg, m)
+
+
+def _run(cfg, m):
+    from gui.core.runner import run_mode
+    with st.status(f"Running {A.MODES[m]['title']} …", expanded=forms.expert()) as status:
+        box = st.empty()
+        run = run_mode(cfg, m, forms.schema(), stream=lambda txt: box.code(txt[-8000:], language=None,
+                                                                            height=380))
+        if run['error']:
+            status.update(label=f"Stopped with an error after {run['duration']:.1f} s", state='error')
         else:
-            st.error(run['error'])
-            with st.expander("Console log"):
-                st.code(run['log'][-20000:], language=None)
+            status.update(label=f"Finished in {run['duration']:.1f} s", state='complete', expanded=False)
+    st.session_state.runs[m] = run
+    try:
+        files.save_run(run)
+    except Exception as e:
+        st.warning(f"The run could not be stored for the results browser: {e}")
+    if not run['error']:
+        st.session_state.pop(f"res|pick|{m}", None)
+        st.session_state.pop(f"res|{m}|v", None)
+        st.session_state[f"goto|{m}"] = 'Results'
+        st.rerun()
+    else:
+        st.error(run['error'])
+        with st.expander("Console log"):
+            st.code(run['log'][-20000:], language=None)
 
 
 #######################################################################################################################
@@ -139,46 +180,91 @@ def run_view(m):
 def results_view(m):
     cfg = forms.cfg()
     root = A.results_root(cfg)
-    past = []
-    if os.path.isdir(root):
-        for f in files.list_runs('', root=root):
-            meta = files.run_meta(f)
-            if meta and meta.get('mode') == m:
-                past.append((f, meta))
-    opts = (['session'] if m in st.session_state.runs else []) + [f for f, _ in past]
-    if not opts:
-        vr.run_view(None)
+    latest = st.session_state.runs.get(m)
+    lab = {}
+    if latest:
+        name = latest['setup']['Exp']['name']
+        lab['session'] = f"{name} · {latest['time']} · {latest['duration']:.1f} s"
+    for folder in files.list_runs('', root=root):
+        if latest and folder in latest.get('folders', []):
+            continue
+        meta = files.run_meta(folder)
+        if meta and meta.get('mode') == m:
+            name = meta.get('name') or os.path.basename(folder).rsplit('_', 1)[0]
+            lab[folder] = f"{name} · {meta['time']} · {meta.get('duration', 0):.1f} s"
+    if not lab:
+        if forms.expert():
+            vr.run_view(None)
+        else:
+            st.info("Choose your settings in Inputs and run the method to see results here.")
+            _to_inputs(m)
         return
-    lab = {f: f"{os.path.basename(f)} · {meta.get('time', '')}" for f, meta in past}
-    lab['session'] = "Latest run of this session"
-    sel = st.selectbox("Results", opts, format_func=lambda o: lab[o], key=f"res|pick|{m}",
-                       help=f"GUI runs of this mode in {os.path.relpath(root, A.ROOT)}/")
+    simple = not forms.expert()
+    picker, display = (st, None) if simple else st.columns([2, 3], vertical_alignment='center')
+    sel = picker.selectbox("Saved run", list(lab), format_func=lambda o: lab[o], key=f"res|pick|{m}",
+                           label_visibility='collapsed')
     run = st.session_state.runs[m] if sel == 'session' else files.load_run(sel)
-    vr.run_view(run, key=f"res|{m}")
+    if run and run.get('setup') and run['setup'] != cfg:
+        st.caption(":material/history: This result used an earlier configuration.")
+    vr.run_view(run, key=f"res|{m}", display=display, simple=simple)
 
 
 #######################################################################################################################
 # Page
 #######################################################################################################################
+def _to_inputs(m, width="content"):
+    if st.button("Go to inputs", key=f"to-inputs|{m}", width=width, icon=':material/arrow_forward:', type='primary'):
+        st.session_state[f"goto|{m}"] = 'Run'
+        st.rerun()
+
+
+def _navigation(m):
+    """Translate the selected step when switching between the two sets of controls."""
+    expert = forms.expert()
+    options = views(m)
+    key, other = f"view|{m}|{expert}", f"view|{m}|{not expert}"
+    target = st.session_state.pop(f"goto|{m}", None)
+    if target is None and other in st.session_state:
+        previous = st.session_state[other]
+        if expert:
+            target = {'Concept': 'Workflow', 'Inputs': 'Run'}.get(previous, previous)
+        else:
+            target = {'Workflow': 'Concept', 'Theory': 'Concept', 'Parameters': 'Inputs'}.get(previous, previous)
+    if target == 'Run' and not expert:
+        target = 'Inputs'
+    if target in options:
+        st.session_state[key] = target
+    if st.session_state.get(key) not in options:
+        st.session_state[key] = options[0]
+
+    labels = SIMPLE_LABELS
+    if expert:
+        labels = {v: f"{VIEW_ICONS[v]} {'Predict' if v == 'Run' and m == 0 else v}" for v in options}
+    with st.container(key='expert-nav' if expert else 'simple-nav'):
+        return st.segmented_control("View", options, key=key, label_visibility='collapsed',
+                                    format_func=labels.get, width='content' if expert else 'stretch') or options[0]
+
+
 def make_page(m):
     def page():
         d = A.MODES[m]
-        st.session_state['_mode_page'] = True                            # panel layout and strict focus mode
-        if A.MODE_VAR:                                                  # activity rules and saved configs see the mode
+        st.session_state['_mode_page'] = True
+        if A.MODE_VAR:
             forms.cfg()[A.RUN_SECTION][A.MODE_VAR] = m
-        st.title(f"{m} · {d['title']}" if len(A.MODES) > 1 else d['title'])
-        st.caption(d['text'])
-        vs = views(m)
-        key = f"view|{m}"
-        if f"goto|{m}" in st.session_state:
-            st.session_state[key] = st.session_state.pop(f"goto|{m}")
-        if st.session_state.get(key) not in vs:
-            st.session_state[key] = vs[0]
-        view = st.segmented_control("View", vs, key=key, label_visibility='collapsed',
-                                    format_func=lambda v: f"{VIEW_ICONS.get(v, '')} {v}") or vs[0]
-        st.divider()
-        {'Workflow': workflow.view, 'Parameters': parameters, 'Inputs': inputs, 'Theory': theory_view,
-         'Run': run_view, 'Results': results_view}[view](m)
+        style.page_head(d['title'], None if m == 0 and forms.expert() else d['text'])
+        view = _navigation(m)
+        if view == 'Concept':
+            concept.view(m, forms.cfg())
+            with st.container(key='run-action'):
+                info, action = st.columns([3, 1], vertical_alignment='center')
+                info.caption("Next, choose your model and data.")
+                with action:
+                    _to_inputs(m, width="stretch")
+        elif view == 'Inputs' and not forms.expert():
+            run_view(m)
+        else:
+            {'Workflow': workflow.view, 'Parameters': parameters, 'Inputs': inputs, 'Theory': theory_view,
+             'Run': run_view, 'Results': results_view}[view](m)
 
     page.__name__ = f"mode{m}"
     return page

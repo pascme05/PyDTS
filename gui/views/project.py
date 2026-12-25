@@ -22,9 +22,9 @@ shared by all modes.
 # Import libs
 #######################################################################################################################
 from gui import adapter as A
-from gui.core import files, forms
+from gui.core import files, forms, style
+from gui.views.registry import PAGES
 
-import os
 
 import streamlit as st
 
@@ -63,7 +63,11 @@ def run_field(cfg, var, kind, label, help=None):
         opts = [cast(o) for o in opts]
         cur = G.get(var, opts[0])
         opts = opts if cur in opts else [cur] + opts
-        G[var] = st.selectbox(label, opts, index=opts.index(cur), key=f"g|{var}", help=help)
+        labels = {'train': ['Load stored weights', 'Train or continue training'],
+                  'test': ['Off', 'On'], 'plot': ['Off', 'On'], 'save': ['Off', 'On'], 'gpu': ['CPU', 'GPU']}
+        display = dict(enumerate(labels.get(var, [])))
+        G[var] = st.selectbox(label, opts, index=opts.index(cur), key=f"g|{var}", help=help,
+                              format_func=lambda value: display.get(value, str(value)))
 
 
 def file_groups(cfg):
@@ -154,38 +158,28 @@ def files_form(cfg, upload=True):
 #######################################################################################################################
 def page():
     cfg = forms.cfg()
-    if A.LOGO and os.path.isfile(os.path.join(A.ROOT, A.LOGO)):
-        st.image(os.path.join(A.ROOT, A.LOGO), width=420)
-    else:
-        st.title(A.NAME)
-    st.markdown(f"{A.TITLE} — {A.TAGLINE}")
+    style.page_head("Project setup", "Choose how to train, evaluate and save your model.")
 
-    with st.container(border=True):
-        st.markdown("#### :material/badge: Project")
-        other = [f for f in A.RUN_FIELDS if not f[1].startswith('file:')]
-        cols = st.columns(4)
-        for i, (var, kind, label, hlp) in enumerate(other):
-            with cols[i % 4]:
-                run_field(cfg, var, kind, label, hlp)
+    with style.panel("Run settings", icon='settings'):
+        default_fields = [f for f in A.RUN_FIELDS if not f[1].startswith(('file:', 'expert:'))]
+        for offset in range(0, len(default_fields), 3):
+            row = default_fields[offset:offset + 3]
+            for col, field in zip(st.columns(3), row):
+                with col:
+                    run_field(cfg, *field)
+        if forms.expert():
+            with st.expander("More settings", icon=':material/tune:'):
+                for col, field in zip(st.columns(2), (f for f in A.RUN_FIELDS if f[1].startswith('expert:'))):
+                    with col:
+                        run_field(cfg, *field)
 
     if any(f[1].startswith('file:') for f in A.RUN_FIELDS):
-        with st.container(border=True):
-            st.markdown("#### :material/description: Input files")
+        with style.panel("Input files", icon='description'):
             files_form(cfg)
 
     if any(p['var'] not in A.RUN for p in forms.schema().get(A.RUN_SECTION, [])):
-        with st.container(border=True):
-            c1, c2 = st.columns([5, 1])
-            with c1:
-                st.markdown(f"#### :material/functions: {A.RUN_SECTION} parameters")
-            with c2:
-                forms.reset_section(A.RUN_SECTION)
-            forms.section(A.RUN_SECTION, cols=4)
+        with style.panel("Experiment parameters", icon='tune'):
+            forms.section(A.RUN_SECTION)
+            forms.reset_section(A.RUN_SECTION)
 
-    st.markdown("#### Operating modes")
-    cols = st.columns(min(len(A.MODES), 3))
-    for i, (m, d) in enumerate(A.MODES.items()):
-        with cols[i % len(cols)]:
-            with st.container(border=True):
-                st.markdown(f"**{d['icon']} {d['title']}**")
-                st.caption(d['text'])
+    st.page_link(PAGES[0], label="Open model prediction", icon=':material/arrow_forward:')

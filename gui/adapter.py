@@ -85,14 +85,14 @@ CONFIG_VAR = None
 MODE_VAR = 'sim'
 RUN = {'name': 'Test', 'sim': 0, 'train': 0, 'test': 1, 'plot': 1, 'save': 0, 'gpu': 0, 'warn': 3}
 RUN_FIELDS = [
-    ('name', 'text', "Simulation name", "Name of the simulation; the trained model is stored as "
-                                        "mdl/mdl_<model>_<name> and re-used for testing."),
-    ('train', 'select:0|1', "Training", "0: load the stored model mdl/mdl_<model>_<name>, 1: train a new model (or "
-                                        "continue training a stored one)."),
-    ('test', 'select:0|1', "Testing", "1: predict the test data and compute the errors."),
-    ('plot', 'select:0|1', "Plots of PyDTS", "1: the matplotlib figures of PyDTS are shown under Results › Figures."),
-    ('save', 'select:0|1', "Save results", "1: PyDTS writes the predictions and errors to results/."),
-    ('gpu', 'expert:select:0|1', "Device", "0: CPU, 1: GPU (PyTorch with CUDA)."),
+    ('name', 'text', "Run name", "PyDTS stores the trained model in "
+                                        "mdl/mdl_<model>_<name>."),
+    ('train', 'select:0|1', "Weights", "Load a stored model or train one. With an existing run name, PyDTS can "
+                                        "continue training."),
+    ('test', 'select:0|1', "Testing", "Compare predictions with the test measurements."),
+    ('plot', 'select:0|1', "Plots of PyDTS", "Show Matplotlib plots under Results › Figures & files."),
+    ('save', 'select:0|1', "Save results", "Write additional predictions and errors to results/."),
+    ('gpu', 'expert:select:0|1', "Device", "GPU requires PyTorch with CUDA."),
     ('warn', 'expert:select:0|1|2|3', "Library messages", "0: all, 3: none."),
 ]
 
@@ -100,16 +100,12 @@ RUN_FIELDS = [
 # Operating modes
 #######################################################################################################################
 MODES = {
-    0: dict(title='Simulation', section='Par', extra=['Dat', 'Mdl'], icon=':material/model_training:',
-            text="Train and test a model: the data are loaded, normalised, framed into windows, the model is trained "
-                 "on the training data and predicts the test data; errors and predictions are shown under Results.",
-            sub=None),
+    0: dict(title='Model prediction', section='Par', extra=['Dat', 'Mdl'], icon=':material/monitoring:',
+            text="Compare predictions with measured outputs on test data.", sub=None),
     1: dict(title='Hyperparameter optimisation', section='Mdl', extra=['Par', 'Dat'], icon=':material/tune:',
-            text="Optuna searches the layers and units of the network (src/optiHyp, models.optiMdl). Long "
-                 "runs: start with few epochs.", sub=None),
+            text="Use validation data to compare model settings with Optuna.", sub=None),
     2: dict(title='Grid optimisation', section='Par', extra=['Mdl', 'Dat'], icon=':material/grid_on:',
-            text="Grid search over framing parameters (window length, overlap) with training and testing for every "
-                 "grid point (src/optiGrid).", sub=None),
+            text="Compare window lengths and sampling frequencies on the same prediction task.", sub=None),
 }
 
 #######################################################################################################################

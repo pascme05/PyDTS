@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from gui.core.style import table, fmt, SERIES
+from gui.core.style import card_head, fmt, page_head as heading, table
 from gui.core import literature as lit
 
 KEY = 'tl'                                                                     # prefix of all widget keys
@@ -41,36 +41,13 @@ KEY = 'tl'                                                                     #
 # Functions
 #######################################################################################################################
 GAP = 'medium'                                                                 # gap of every grid row
-CSS = (
-    # box: white, thin frame, round corners; at least as high as its grid column (boxes of a row end together) but
-    # growing with its content (min-height, not height: nothing overlaps the next row)
-    'div[class*="st-key-tbox-"]{background:#ffffff;border:1px solid #d6d4cc;border-radius:0.6rem;'
-    'padding:1rem 1.25rem 0.9rem 1.25rem;box-sizing:border-box;flex:1 1 auto;gap:0.75rem;}'
-    'div[data-testid="stColumn"]:has(> div > div[class*="st-key-tbox-"]) > div{min-height:100%;}'
-    'div[data-testid="stColumn"]:has(> div > div[class*="st-key-tbox-"]) > div > div[class*="st-key-tbox-"]'
-    '{min-height:100%;}'
-    # header: explanation line and rule below the title; footer: rule + explanation in grey
-    '.tbox-sub{font-size:0.9rem;color:#52514e;margin:0.15rem 0 0 0;line-height:1.45;}'
-    '.tbox-rule{border-bottom:1px solid #e1e0d9;margin:0.2rem 0 0.35rem 0;}'
-    '.tbox-foot{font-size:0.86rem;color:#6b6a66;border-top:1px solid #e1e0d9;padding-top:0.6rem;margin-top:0.35rem;'
-    'line-height:1.5;}'
-    # rows inside a box: room between wrapped fields, no field touches the next row
-    'div[class*="st-key-tbox-"] div[data-testid="stHorizontalBlock"]{row-gap:0.75rem;}'
-    # metrics of the key figures: long values wrap instead of running into the neighbour
-    'div[class*="st-key-tbox-"] [data-testid="stMetricValue"] > div{white-space:normal;overflow-wrap:anywhere;'
-    'line-height:1.2;}'
-)
 
 
 def page_head(title, text):
     st.session_state['_tbox_n'] = 0                                            # box keys restart per run
     st.session_state['_tbox_depth'] = 0
     st.session_state['_tools_page'] = True                                     # chart help as box footer (style.show)
-    st.html(f"<style>{CSS}</style>")
-    st.title(title)
-    st.caption(text + " The tools are self-contained calculators: they do not change the configuration or the "
-                      "workbooks. Values start from typical"
-                      " settings and can be exported.")
+    heading(title, text)
 
 
 def question(q, text=None, art=None):
@@ -103,19 +80,13 @@ def section(n, title, text=None, divider=True):
         n = st.session_state.get('_sec_n', 0) + 1
     if isinstance(n, int):
         st.session_state['_sec_n'] = n
-    lab = f"{n} · {title}"
-    col = SERIES[0]
-    st.markdown(f"<div style='border-left:4px solid {col};padding:2px 0 2px 10px;margin:0 0 6px 0;"
-                f"font-weight:600;font-size:1.08rem'>{lab}</div>", unsafe_allow_html=True)
-    if text:
-        st.caption(text)
+    card_head(n, title, text)
 
 
 def grid(spec=2, align='top'):
     """
     One row of the page grid: equal columns (spec = n) or relative widths (spec = list), the same gap everywhere.
-    align 'top' for boxes (they start and, with the CSS of page_head, end together), 'bottom' for input fields
-    (fields line up although their labels wrap differently).
+    Use top alignment for boxes and bottom alignment for fields with labels of different lengths.
     """
     return st.columns(spec, gap=GAP, vertical_alignment=align)
 
@@ -134,10 +105,7 @@ def box(title, sub=None, foot=None, icon=None):
     st.session_state['_tbox_title'] = title                                    # a chart of the same title drops it
     try:
         with st.container(key=f"tbox-{n}"):
-            st.markdown(f":material/{icon}: **{title}**" if icon else f"**{title}**")
-            if sub:
-                st.markdown(f"<div class='tbox-sub'>{html.escape(sub)}</div>", unsafe_allow_html=True)
-            st.markdown("<div class='tbox-rule'></div>", unsafe_allow_html=True)
+            card_head(None, title, sub, icon=icon or 'show_chart')
             yield
             txt = foot() if callable(foot) else foot
             if txt:

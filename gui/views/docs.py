@@ -24,7 +24,7 @@ from gui import adapter as A
 from gui.core import forms
 from gui.core.config import ROOT
 from gui.core.help import HELP, BASIC, key as help_key
-from gui.core.style import table
+from gui.core.style import page_head, table
 
 import os
 import re
@@ -39,7 +39,7 @@ DOC = os.path.join(ROOT, getattr(A, 'DOC', 'docs/GUI.md'))
 # Page
 #######################################################################################################################
 def page():
-    st.title("Documentation")
+    page_head("Documentation", "Read the PyDTS user guide or search the parameter reference.")
     chapters = []
     if os.path.isfile(DOC):
         parts = re.split(r'(?m)^## ', open(DOC, encoding='utf-8').read())

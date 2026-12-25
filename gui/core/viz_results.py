@@ -32,8 +32,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from gui.core import files
-from gui.core.present import result_base, answer, tiles, qtabs, interpretation, hint, details
-from gui.core.style import show, line, table, fmt, downsample, SERIES
+from gui.core.present import tiles, qtabs, interpretation
+from gui.core.style import show, line, table, fmt, downsample, SERIES, panel
 
 METRICS = ['ACC', 'F1', 'R2', 'TECA', 'RMSE', 'MAE', 'MAX', 'EST', 'TRUE']
 MET_HELP = {'ACC': "Accuracy of the on/off states (output > Data › threshold).", 'F1': "F1 score of the on/off states.",
@@ -65,138 +65,140 @@ def _tscale(sec):
     return 1, 's'
 
 
-def _level(r2):
-    return 'good' if r2 >= 0.95 else 'warning' if r2 >= 0.8 else 'critical'
-
-
 #######################################################################################################################
 # Mode renderer
 #######################################################################################################################
-def mode0(data, setup, key):
+def mode0(data, setup, key, simple=False):
     tests = data.get('tests') or []
     if not tests:
-        st.info("This run has no test results (Testing = 0, or the run stopped before testing). The trained model is "
-                "stored in mdl/; switch on *Testing* to evaluate it.")
+        st.info("This run has no predictions. Enable testing to compare the model with measured values.")
         _training(data, key, standalone=True)
         return
+    results = np.mean([t['result'] for t in tests], axis=0)
     out = list(data.get('out') or [])
+    if len(out) != len(results):
+        out = [f"y{i + 1}" for i in range(len(results))]
     units = list(data.get('units') or [])
+    if len(units) != len(out):
+        units = [''] * len(out)
+    scores = pd.DataFrame(results, columns=METRICS[:results.shape[1]], index=out)
+    reg = (setup or {}).get('Par', {}).get('method', 0) == 0
+    controls = st.columns([3, 2, 2] if len(tests) > 1 else [3, 1], vertical_alignment='bottom')
+    o = controls[0].selectbox("Output", out, key=f"{key}|ts|o")
+    k = 0
     if len(tests) > 1:
-        k = st.selectbox("Fold", list(range(len(tests))), format_func=lambda i: f"fold {i + 1}", key=f"{key}|fold",
-                         help="k-fold split: one test per fold; the key figures are averaged over all folds.")
-    else:
-        k = 0
-    t0 = tests[k]
-    res = np.mean([t['result'] for t in tests], axis=0)                       # averaged over folds (as printResults)
-    out = out if len(out) == res.shape[0] else [f"y{i + 1}" for i in range(res.shape[0])]
-    units = units if len(units) == len(out) else [''] * len(out)
-    M = pd.DataFrame(res, columns=METRICS[:res.shape[1]], index=out)
-    mae, rmse, r2, mx = M['MAE'], M['RMSE'], M['R2'], M['MAX']
-    worst = mae.idxmax()
-    eu = _eunit(units[out.index(worst)])
-    yT, yP = t0['yTrue'], t0['yPred']
-    fs = float(data.get('fs') or 1) / float(t0.get('stride', 1))
-
-    # Summary
-    result_base()
-    reg = setup is None or (setup.get('Par') or {}).get('method', 0) == 0
+        k = controls[1].selectbox("Test", range(len(tests)), format_func=lambda i: f"Test {i + 1}",
+                                  key=f"{key}|fold")
+    j = out.index(o)
+    test = tests[k]
+    yT, yP = test['yTrue'], test['yPred']
+    n = len(yT)
+    if n == 0:
+        st.info("The test contains no samples.")
+        return
+    stride = int(test.get('stride', 1))
+    fs = float(data.get('fs') or 1) / stride
+    ts, tu = _tscale(n / fs)
+    time = np.arange(n) / fs / ts
+    error = yP[:, j] - yT[:, j]
+    unit, eu = _unit(units[j]), _eunit(units[j])
+    values = dict(zip(METRICS, test['result'][j]))
+    suffix = f" [{unit}]" if unit else ""
+    export = pd.DataFrame({f"Time [{tu}]": time, f"Measured{suffix}": yT[:, j], f"Predicted{suffix}": yP[:, j],
+                           f"Error [{eu}]" if eu else "Error": error})
+    controls[-1].download_button("Export CSV", export.to_csv(index=False), file_name=f"{o}_test_{k + 1}.csv",
+                                 mime='text/csv', icon=':material/download:', width='stretch', key=f"{key}|csv")
+    if stride > 1:
+        st.caption(f"The chart and CSV use one sample in {stride}. Scores cover the full test.")
+    finite = error[np.isfinite(error)]
+    if reg and len(finite):
+        bias = finite.mean()
+        if np.isclose(bias, 0):
+            st.markdown("Mean prediction and mean measurement agree across the test.")
+        else:
+            direction = "above" if bias > 0 else "below"
+            period = "Across the test" if stride == 1 else "Across the saved samples"
+            st.markdown(f"{period}, predictions average **{fmt(abs(bias))} {eu} {direction}** the measurements.")
     if reg:
-        answer(f"The {data.get('model', '')} model predicts {len(out)} output{'s' if len(out) > 1 else ''} with a mean "
-               f"absolute error of {fmt(mae.mean())} {_eunit(units[0])} and R² = {fmt(r2.mean())}; the largest error "
-               f"is {fmt(mx.max())} {_eunit(units[int(np.argmax(mx.values))])} ({mx.idxmax()}).", _level(r2.mean()))
+        metrics = [("Mean absolute error", f"{fmt(values['MAE'])} {eu}", MET_HELP['MAE']),
+                   ("Root mean square error", f"{fmt(values['RMSE'])} {eu}", MET_HELP['RMSE']),
+                   ("R²", fmt(values['R2']), MET_HELP['R2'])]
     else:
-        answer(f"The {data.get('model', '')} model classifies with an accuracy of {fmt(100 * M['ACC'].mean())} % "
-               f"(F1 = {fmt(M['F1'].mean())}).", 'good' if M['ACC'].mean() > 0.9 else 'warning')
-    tiles([("Mean absolute error", f"{fmt(mae.mean())} {_eunit(units[0])}", MET_HELP['MAE'] + " Mean of all outputs."),
-           ("RMSE", f"{fmt(rmse.mean())} {_eunit(units[0])}", MET_HELP['RMSE']),
-           ("R²", fmt(r2.mean()), MET_HELP['R2']),
-           ("Largest error", f"{fmt(mx.max())} {_eunit(units[0])}", MET_HELP['MAX']),
-           ("Test samples", f"{len(yT) * int(t0.get('stride', 1)):,}", "Predicted samples (windows) of the test data"
-                                                                       + (f", averaged over {len(tests)} folds"
-                                                                          if len(tests) > 1 else '') + ".")])
-    st.markdown(f"**What it means:** the hardest output is **{worst}** (MAE {fmt(mae[worst])} {eu}, R² "
-                f"{fmt(r2[worst])}). " + ("RMSE is much larger than the MAE: a few large errors dominate — look at "
-                                          "the *Error* tab for where they occur." if rmse.mean() > 1.5 * mae.mean()
-                                          else "RMSE and MAE are close: the errors are evenly spread, without large "
-                                               "outliers."))
+        metrics = [("Accuracy", f"{fmt(values['ACC'] * 100)} %", MET_HELP['ACC']),
+                   ("F1 score", fmt(values['F1']), MET_HELP['F1']),
+                   ("Mean absolute error", f"{fmt(values['MAE'])} {eu}", MET_HELP['MAE'])]
+    tiles(metrics)
 
-    T = qtabs(['Accuracy', 'Time series', 'Error', 'Scatter', 'Training', 'Features'])
+    if not simple:
+        T = qtabs(['Time series', 'Accuracy', 'Error', 'Scatter', 'Training', 'Features'])
+    with panel("Measured and predicted values", icon='show_chart') if simple else T[0]:
+        chart, readings = st.columns([5, 3], gap='medium')
+        with readings:
+            a, b = 0, n
+            if n > 500:
+                full = st.toggle("Show full test", key=f"{key}|ts|full",
+                                 help="Scores and CSV always cover the selected test.")
+                if not full:
+                    a = st.slider("Start of 500-sample range", 1, n - 499, 1, key=f"{key}|ts|start") - 1
+                    b = a + 500
+            visible = np.where(np.isfinite(error[a:b]), error[a:b], np.nan)
+            if np.isfinite(visible).any():
+                peak = a + int(np.nanargmax(np.abs(visible)))
+                st.markdown(f"**Largest visible gap**  \n{fmt(abs(error[peak]))} {eu} at {fmt(time[peak])} {tu}")
+                st.markdown(f"Measured **{fmt(yT[peak, j])} {unit}**  \nPredicted **{fmt(yP[peak, j])} {unit}**")
+            else:
+                st.info("No finite values in this range.")
+        with chart:
+            step = downsample(b - a)
+            idx = np.arange(a, b, step)
+            if np.isfinite(visible).any():
+                idx = np.union1d(idx, [peak])
+            fig = go.Figure([line(time[idx], yT[idx, j], "Measured", c='#52514e', width=2),
+                             line(time[idx], yP[idx, j], "Predicted", dash='dash')])
+            if np.isfinite(visible).any():
+                fig.add_shape(type='line', x0=time[peak], x1=time[peak], y0=yT[peak, j], y1=yP[peak, j],
+                              line=dict(color=SERIES[1], width=3))
+            fig.update_layout(xaxis_title=f"Test time ({tu})", yaxis_title=f"{o} ({unit})" if unit else o,
+                              margin=dict(t=68), hovermode='x unified', yaxis_exponentformat='none')
+            show(fig, height=340, key=f"{key}|ts")
 
-    # Accuracy per output
-    with T[0]:
-        cols = ['MAE', 'RMSE', 'MAX', 'R2'] + (['ACC', 'F1'] if not reg else ['TECA'])
-        c1, c2 = st.columns([3, 2])
-        with c1:
-            fig = go.Figure()
-            for i, m in enumerate(['MAE', 'RMSE', 'MAX']):
-                fig.add_trace(go.Bar(x=out, y=M[m], name=m, marker_color=SERIES[i]))
-            fig.update_layout(barmode='group', yaxis_title=f"error ({eu})", xaxis_title='output')
-            show(fig, key=f"{key}|acc")
-        with c2:
-            tab = M[cols].copy()
-            tab.insert(0, 'unit', [_unit(u) for u in units])
-            table(tab, column_config={c: st.column_config.NumberColumn(c, help=MET_HELP.get(c)) for c in cols})
-        best = mae.idxmin()
-        interpretation(f"Best output {best} (MAE {fmt(mae[best])}), worst {worst} (MAE {fmt(mae[worst])}). Outputs "
-                       f"that are far from the inputs in the heat path (e.g. rotor magnet vs. stator winding) are "
-                       f"usually harder to predict because their temperature depends on longer history and "
-                       f"unmeasured losses — a longer window or rolled EWMA features help.")
+    if simple:
+        return
 
-    # Time series
     with T[1]:
-        c1, c2 = st.columns([1, 4])
-        with c1:
-            o = st.selectbox("Output", out, index=out.index(worst), key=f"{key}|ts|o")
-            rng = st.slider("Range (%)", 0, 100, (0, 100), key=f"{key}|ts|r")
-        j = out.index(o)
-        n = len(yT)
-        a, b = int(n * rng[0] / 100), max(int(n * rng[1] / 100), int(n * rng[0] / 100) + 2)
-        s = downsample(b - a)
-        ts, tu = _tscale(n / fs)
-        t = np.arange(a, b, s) / fs / ts
-        fig = go.Figure([line(t, yT[a:b:s, j], f"measured {o}", 0, c='#52514e', width=2.5),
-                         line(t, yP[a:b:s, j], f"predicted {o}", 1)])
-        fig.update_layout(xaxis_title=f"t ({tu}, test data)", yaxis_title=f"{o} ({_unit(units[j])})")
-        with c2:
-            show(fig, height=440, key=f"{key}|ts")
-        e = yP[:, j] - yT[:, j]
-        kmax = int(np.nanargmax(np.abs(e)))
-        interpretation(f"Mean error (bias) {fmt(np.nanmean(e))} {_eunit(units[j])}: the model "
-                       f"{'over' if np.nanmean(e) > 0 else 'under'}estimates {o} on average. The largest deviation "
-                       f"({fmt(e[kmax])} {_eunit(units[j])}) occurs at t = {fmt(kmax / fs / ts)} {tu} — zoom there "
-                       f"with the range slider: errors at fast load steps point to a too short window or missing "
-                       f"inputs, slow drifts to a missing thermal memory or boundary temperature.")
+        if len(tests) > 1:
+            st.caption(f"Scores averaged across {len(tests)} tests.")
+        cols = ['MAE', 'RMSE', 'MAX', 'R2', 'ACC', 'F1'] + (['TECA'] if reg else [])
+        tab = scores[cols].copy()
+        tab.insert(0, 'Error unit', [_eunit(u) for u in units])
+        table(tab, column_config={c: st.column_config.NumberColumn(c, help=MET_HELP.get(c)) for c in cols})
+        if len(set(map(_eunit, units))) == 1:
+            fig = go.Figure()
+            for i, metric in enumerate(['MAE', 'RMSE', 'MAX']):
+                fig.add_trace(go.Bar(x=out, y=scores[metric], name=metric, marker_color=SERIES[i]))
+            fig.update_layout(barmode='group', yaxis_title=f"Error ({eu})" if eu else "Error", margin=dict(t=68))
+            show(fig, key=f"{key}|acc")
 
     # Error
     with T[2]:
-        o = st.selectbox("Output", out, index=out.index(worst), key=f"{key}|er|o")
-        j = out.index(o)
-        e = yP[:, j] - yT[:, j]
-        n = len(e)
         s = downsample(n)
-        ts, tu = _tscale(n / fs)
         c1, c2 = st.columns(2)
         with c1:
-            fig = go.Figure([line(np.arange(0, n, s) / fs / ts, e[::s], 'ŷ − y', 1)])
+            fig = go.Figure([line(time[::s], error[::s], 'Prediction error', 1)])
             fig.add_hline(y=0, line_color='#898781')
             fig.update_layout(xaxis_title=f"t ({tu})", yaxis_title=f"error ({_eunit(units[j])})",
                               title="Error over time")
             show(fig, key=f"{key}|er|t")
         with c2:
-            fig = go.Figure(go.Histogram(x=e, nbinsx=60, marker_color=SERIES[0]))
+            fig = go.Figure(go.Histogram(x=error, nbinsx=60, marker_color=SERIES[0]))
             fig.update_layout(xaxis_title=f"error ({_eunit(units[j])})", yaxis_title='samples',
                               title="Distribution of the error")
             show(fig, key=f"{key}|er|h")
-        p95 = np.nanpercentile(np.abs(e), 95)
-        interpretation(f"95 % of the test samples of {o} are within ±{fmt(p95)} {_eunit(units[j])}; the worst "
-                       f"{fmt(np.nanmax(np.abs(e)))} {_eunit(units[j])}. A narrow distribution centred on zero is a "
-                       f"good model; a shifted one is a bias (e.g. a different coolant or ambient temperature in the "
-                       f"test data), long tails are rare situations the training did not contain.")
+        p95 = np.nanpercentile(np.abs(error), 95)
+        interpretation(f"95% of the absolute errors are at most {fmt(p95)} {eu}.")
 
     # Scatter
     with T[3]:
-        o = st.selectbox("Output", out, index=out.index(worst), key=f"{key}|sc|o")
-        j = out.index(o)
         s = downsample(len(yT), 6000)
         x, yy = yT[::s, j], yP[::s, j]
         lo, hi = float(np.nanmin(x)), float(np.nanmax(x))
@@ -207,14 +209,8 @@ def mode0(data, setup, key):
         fig.update_layout(xaxis_title=f"measured {o} ({_unit(units[j])})",
                           yaxis_title=f"predicted {o} ({_unit(units[j])})")
         show(fig, height=440, key=f"{key}|sc")
-        ok = np.isfinite(yT[:, j]) & np.isfinite(yP[:, j])
-        slope = np.polyfit(yT[ok, j], yP[ok, j], 1)[0] if ok.sum() > 2 else np.nan
         top = yT[:, j] >= np.nanpercentile(yT[:, j], 90)
-        etop = np.nanmean(yP[top, j] - yT[top, j])
-        interpretation(f"Slope of ŷ over y: {fmt(slope)} (1 = unbiased over the range). In the top 10 % of {o} the "
-                       f"mean error is {fmt(etop)} {_eunit(units[j])}"
-                       + (" — the model underestimates the highest values; for temperatures this is the critical "
-                          "side (hot spots are predicted too cold)." if etop < -0.5 * mae[o] else "."))
+        interpretation(f"For the highest 10% of measured values, the mean signed error is {fmt(np.nanmean(error[top]))} {eu}.")
 
     # Training
     with T[4]:
@@ -247,10 +243,11 @@ def _training(data, key, standalone=False):
     if isinstance(h, dict):
         df = h.get('new') if h.get('new') is not None and len(h.get('new')) else h.get('all')
     if df is None or not len(df):
-        msg = ("No training in this run (Training = 0: the stored model was loaded). Train with *Training* = 1 on "
-               "the Setup page to see the learning curves.")
+        msg = "This run has no training log."
         st.info(msg) if standalone else interpretation(msg)
         return
+    if h.get('new') is None or h['new'].empty:
+        st.caption("Stored training history for this model.")
     ep = np.arange(1, len(df) + 1)
     fig = go.Figure()
     for i, c in enumerate([c for c in ('loss', 'val_loss') if c in df]):
@@ -259,14 +256,8 @@ def _training(data, key, standalone=False):
     show(fig, key=f"{key}|hist")
     if 'val_loss' in df:
         b = int(df['val_loss'].idxmin())
-        gap = df['val_loss'].iloc[b] / max(df['loss'].iloc[b], 1e-12)
-        interpretation(f"Best validation loss {fmt(df['val_loss'].iloc[b])} at epoch {b + 1} of {len(df)} "
-                       f"(these weights are kept). Validation / training loss = {fmt(gap)}: "
-                       + ("close to 1 — no overfitting." if gap < 1.5 else
-                          "the network fits the training data much better than unseen data (overfitting) — use "
-                          "fewer units, more data, or stop earlier (patience).")
-                       + (" Training ended at the epoch limit while the loss still fell — more epochs may help."
-                          if b >= len(df) - 2 else ""))
+        interpretation(f"Validation loss reached its minimum of {fmt(df['val_loss'].iloc[b])} at epoch "
+                       f"{b + 1} of {len(df)}.")
     else:
         interpretation(f"{len(df)} epochs; final training loss {fmt(df['loss'].iloc[-1])}.")
 
@@ -317,16 +308,35 @@ RENDER = {0: mode0, 1: mode0, 2: mode0}
 #######################################################################################################################
 # Run
 #######################################################################################################################
-def run_view(run, key='res'):
+def run_view(run, key='res', display=None, simple=False):
     """Interactive results, figures and files, and the log of one run."""
     if run is None:
-        st.info("No results yet — start a simulation in the **Run** view or open a results folder.")
+        st.info("Run the model or open a previous result under **Saved runs**.")
         return
     if run.get('error'):
-        st.error(f"The simulation stopped with an error:\n\n```\n{run['error'][-3000:]}\n```")
-    st.caption(f"Run {run.get('time', '')} · {fmt(run.get('duration', 0))} s")
-    view = st.segmented_control("Show", ['Interactive', 'Figures & files', 'Console log'], default='Interactive',
-                                key=f"{key}|v", label_visibility='collapsed')
+        st.error(f"The run stopped with an error:\n\n```\n{run['error'][-3000:]}\n```")
+    if simple:
+        if run.get('error'):
+            return
+        data = run.get('data')
+        if data and (run['mode'] == 0 or data.get('tests')):
+            mode0(data, run.get('setup'), key=f"{key}|{run['mode']}", simple=True)
+        elif run['mode'] == 0:
+            st.info("No predictions were saved with this run.")
+        if run['mode'] != 0:
+            log = run.get('log') or ''
+            best = next((line for line in reversed(log.splitlines())
+                         if line.startswith(('INFO: Best trial ', 'INFO: Best grid point'))), None)
+            if best:
+                st.text(best.removeprefix('INFO: '))
+            with st.expander("Search report", expanded=not best):
+                st.code(log or 'No search report was saved.', language=None, height=320)
+        return
+    if display is None:
+        display = st
+        st.caption(f"Run {run.get('time', '')} · {fmt(run.get('duration', 0))} s")
+    view = display.segmented_control("Show", ['Interactive', 'Figures & files', 'Console log'],
+                                     default='Interactive', key=f"{key}|v", label_visibility='collapsed') or 'Interactive'
     if view == 'Interactive':
         if run.get('data') is not None:
             try:

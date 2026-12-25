@@ -123,7 +123,7 @@ def save_run(run):
     keep = {k: run.get(k) for k in ('mode', 'setup', 'time', 'duration', 'figs', 'log', 'error')}
     keep['data'] = A.compact(run.get('data'), run['mode'])
     meta = {'mode': run['mode'], 'time': run['time'], 'duration': run['duration'], 'error': bool(run.get('error')),
-            'name': str(run['setup'].get(A.RUN_SECTION, {}).get('Name', ''))}
+            'name': str(run['setup'].get(A.RUN_SECTION, {}).get('name', ''))}
     for folder in run['folders']:
         try:
             with open(os.path.join(folder, GUI_PICKLE), 'wb') as f:

@@ -50,16 +50,8 @@ TITLES = {'Overview': "What does PyDTS compute?", 'Data & windows': "Does the wi
           'Network': "How is the network built and how many weights does it learn?",
           'Training': "How are the weights found?", 'Errors': "How are the errors measured?",
           'References': "Where to read more?"}
-SUBS = {'Overview': "The chain of a run from the datasets to the errors, as in src/main.py, src/train.py and "
-                    "src/test.py.",
-        'Data & windows': "Sliding windows of the inputs (src/general/framing.py) and the thermal memory of the "
-                          "output, estimated from the first training dataset.",
-        'Network': "Built with the model function of src/model/models.py for the current window and channels.",
-        'Training': "src/model/torchFit.py: PyTorch training with early stopping, learning-rate reduction and "
-                    "the best epoch as stored model.",
-        'Errors': "src/general/performance.py evaluated on a measured-like temperature and an adjustable "
-                  "prediction.",
-        'References': "Papers and books behind the methods of PyDTS."}
+SUBS = {'Data & windows': "Compare the input history with how quickly the output changes in the first training set.",
+        'Errors': "Adjust the prediction of a simulated temperature signal to see how each score responds."}
 
 
 #######################################################################################################################
@@ -154,10 +146,9 @@ def _arch_dot(rows, W, F, M, inp, out):
 def _overview(cfg):
     solver, model = cfg['Par'].get('solver'), cfg['Par'].get('model')
     W, ov = _i(cfg['Par'].get('window'), 1), _i(cfg['Par'].get('overlap'))
-    st.markdown(f"PyDTS learns a **black-box model** from measured data: no physics is put in, the relation between "
-                f"inputs X (e.g. currents, voltages, speed, coolant temperature) and outputs y (e.g. winding and "
-                f"magnet temperature) is learned from examples. The current configuration uses the solver "
-                f"**{solver}** with the model **{model}**.")
+    outputs = ', '.join(map(str, A.to_list(cfg['Dat'].get('out')))) or 'all output channels'
+    st.markdown(f"The **{model}** model uses the **{solver}** solver to predict **{outputs}**. "
+                "The equations below illustrate windowed prediction with standardised inputs.")
     st.latex(r"\hat{y}(k) = f_\theta\big(\,\tilde{x}(k-W+1),\;\dots,\;\tilde{x}(k)\,\big),\qquad "
              r"\tilde{x} = \frac{x-\mu_x}{\sigma_x}")
     st.latex(r"\theta^\ast = \arg\min_\theta \frac{1}{N}\sum_{i=1}^{N} \ell\big(f_\theta(X_i),\,y_i\big)")
@@ -171,12 +162,10 @@ def _overview(cfg):
     f.node('e', 'Errors', ['MAE, RMSE, R², MAX'], kind='out')
     f.edge('d', 'n').edge('n', 'w').edge('w', 'm').edge('m', 'b').edge('b', 'e')
     st.graphviz_chart(f.dot(), width='content')
-    interpretation(f"Every prediction ŷ(k) is made from the last W = {W} samples of the normalised inputs. The model "
-                   f"never sees the output itself during testing (unless *Initial values* is on), so it must infer "
-                   f"the thermal state from the input history — which is why the window length, or rolled features "
-                   f"that summarise a long history, decide how well temperatures can be predicted.")
-    symbols([('x(k)', 'input vector at sample k (Data › Inputs)', 'unit of the channel', 'currents, voltages, T_cool'),
-             ('y(k), ŷ(k)', 'measured and predicted output', 'unit of the channel', 'temperatures in °C'),
+    interpretation("Training adjusts the weights θ to reduce the average loss. Prediction applies the saved "
+                   "weights to new inputs and converts the estimates back to the output units.")
+    symbols([('x(k)', 'input vector at sample k (Data › Inputs)', 'unit of the channel', 'speed, irradiance'),
+             ('y(k), ŷ(k)', 'measured and predicted output', 'unit of the channel', 'power in MW'),
              ('μ_x, σ_x', 'mean and standard deviation of the training inputs (Data › Input normalisation = 3)',
               'unit of x', '–'),
              ('W', 'window length (Parameters › Window length)', 'samples', '10 … 1000'),
@@ -209,11 +198,11 @@ def _windows(cfg):
     nwin = max((n - Ws) // step + 1, 0)
     with c2:
         tiles([("Window span T_W", f"{fmt(TW)} s", "W / fs: the history one prediction can see."),
-               ("Memory of the output τ", f"{fmt(tau)} s" if np.isfinite(tau) else "> data",
+               ("Correlation time τ", f"{fmt(tau)} s" if np.isfinite(tau) else "> data",
                 "Lag at which the autocorrelation of the output falls below 1/e (like the time constant of an RC "
                 "element)."),
                ("T_W / τ", fmt(TW / tau) if np.isfinite(tau) and tau > 0 else '–',
-                "≥ 1: the window covers the main thermal memory; ≪ 1: the model must guess the state."),
+                "Window duration divided by the estimated correlation time."),
                ("Windows", f"{nwin:,}", f"(n − W) / (W − overlap) + 1 with n = {n:,} samples of {name}.")])
     if o:
         s = downsample(n)
@@ -228,24 +217,16 @@ def _windows(cfg):
         fig.update_layout(xaxis_title='t (s)', yaxis_title=f"{o} ({D.unit(uy.get(o))})")
         show(fig, key='thW|fig')
     if np.isfinite(tau) and tau > 0:
-        r = TW / tau
-        interpretation(f"The output {o} changes with a memory of about τ = {fmt(tau)} s, one window spans "
-                       f"{fmt(TW)} s (T_W/τ = {fmt(r)}). "
-                       + ("The window covers the thermal memory: the model can infer the state from the inputs."
-                          if r >= 1 else
-                          f"The window sees only {fmt(100 * r)} % of the memory: the model cannot know how hot the "
-                          f"machine already is. Increase W (cost: more weights and memory), down-sample the data, or "
-                          f"add rolled EWMA features (Parameters › Features = 2, Model › EWMA spans ≈ "
-                          f"{fmt(2 * tau * fs)} samples), which carry the long history at a short window."))
+        relation = "shorter than" if TW < tau else "at least as long as"
+        interpretation(f"The window is {relation} the estimated correlation time of {o}. "
+                       "Compare validation errors across window lengths to see how much history helps.")
     else:
-        interpretation("The autocorrelation of the output does not drop below 1/e within the data: the memory is "
-                       "longer than the dataset, or the output follows a slow trend. Rolled EWMA features with long "
-                       "spans are then essential.")
+        interpretation("This signal provides too little variation or history to estimate a correlation time.")
     symbols([('X_i', 'i-th input window', '–', 'W × F'), ('s_i', 'start sample of window i', 'samples', '–'),
              ('o', 'overlap of consecutive windows (Parameters › Overlap)', 'samples', 'W − 1'),
              ('F', 'number of input channels (after features)', '–', str(len(inp))),
              ('f_s', 'sampling frequency (Data › fs)', 'Hz', fmt(fs)), ('T_W', 'time span of one window', 's', '–'),
-             ('τ', 'memory (time constant) of the output, autocorrelation ρ(τ) = 1/e', 's', '10 … 10⁴ s')])
+             ('τ', 'correlation time of the output, autocorrelation ρ(τ) = 1/e', 's', '10 … 10⁴ s')])
 
 
 def _network(cfg):
@@ -367,14 +348,8 @@ def _errors(cfg):
         fig = go.Figure([line(t, y, 'measured T', 0, c='#52514e', width=2.5), line(t, yp, 'predicted T̂', 1)])
         fig.update_layout(xaxis_title='t (s)', yaxis_title='T (°C)')
         show(fig, height=330, key='thE|fig')
-    worst = max((('bias', abs(bias)), ('lag', lag / 60), ('noise', noise), ('gain', abs(gain) / 5)),
-                key=lambda x: x[1])[0]
-    interpretation(f"Computed with performance() of PyDTS: MAE {fmt(r['MAE'])} K, RMSE {fmt(r['RMSE'])} K, MAX "
-                   f"{fmt(r['MAX'])} K, R² {fmt(r['R2'])}. A constant bias shifts MAE and RMSE equally; noise raises "
-                   f"the RMSE more than the MAE; a lag or gain error hits the MAX at the load steps and the hot end "
-                   f"— the relevant error for protecting a machine. Dominant effect now: {worst}. R² depends on the "
-                   f"range of the data: the same 2 K error gives a high R² on a cycle from 40 to 100 °C and a poor one "
-                   f"on an almost constant temperature.")
+    interpretation("RMSE gives large errors more weight than MAE. Increase the lag and watch where the curves "
+                   "separate most. MAX captures the largest single gap.")
     symbols([('y, ŷ', 'measured and predicted output', 'K / °C', '–'), ('N', 'test samples', '–', '–'),
              ('ȳ', 'mean of the measured output', '°C', '–'),
              ('TECA', '1 − Σ|ŷ − y| / (2 Σ|y|), energy assigned correctly', '–', '0.9 … 1')])

@@ -11,10 +11,18 @@ serverAddress = "localhost"
 
 [theme]
 base = "light"
-primaryColor = "#2a78d6"
+primaryColor = "#2368c2"
 backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f6f6f4"
+secondaryBackgroundColor = "#ffffff"
 textColor = "#0b0b0b"
+font = "sans serif"
+borderColor = "#bfc9d6"
+showWidgetBorder = true
+baseRadius = "8px"
+
+[theme.sidebar]
+backgroundColor = "#f6f6f4"
+secondaryBackgroundColor = "#ffffff"
 
 [client]
 toolbarMode = "minimal"

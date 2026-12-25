@@ -104,6 +104,15 @@ def _help(section, p, active=True):
     return txt.replace('\n', '  \n')
 
 
+def _option(value, options, show_code):
+    label = options.get(value)
+    if not label:
+        return str(value)
+    if show_code or isinstance(value, str) and value.isupper():
+        return f"{value} · {label}"
+    return label[:1].upper() + label[1:]
+
+
 def param(section, p, c=None, disabled=False):
     """Widget of one parameter, the value is written back into the configuration."""
     c = c or cfg()
@@ -119,11 +128,12 @@ def param(section, p, c=None, disabled=False):
 
     # Options
     if p['options']:
+        show_code = expert()
         keys = list(p['options'])
         if cur not in keys:
             keys = [cur] + keys
         val = st.selectbox(label, keys, index=keys.index(cur), key=key, help=hlp, disabled=disabled,
-                           format_func=lambda k: f"{k}) {p['options'].get(k, '(not defined)')}")
+                           format_func=lambda k: _option(k, p['options'], show_code))
 
     # Boolean
     elif p['type'] == 'bool':
@@ -184,13 +194,13 @@ def section(name, cats=None, cols=3, exclude=()):
             continue
         with st.expander(f"**{title}**" + ("" if used else "  ·  _not used by the selected sub-mode_"),
                          expanded=used):
-            grid = st.columns(cols)
-            for i, p in enumerate(cat_params):
-                with grid[i % cols]:
-                    param(name, p, c)
+            for start in range(0, len(cat_params), cols):
+                row = cat_params[start:start + cols]
+                for col, p in zip(st.columns(cols, vertical_alignment='bottom'), row):
+                    with col:
+                        param(name, p, c)
     if hidden and not expert():
-        st.caption(f":material/visibility_off: {hidden} expert or inactive parameters hidden — switch on "
-                   f"**Expert mode** in the sidebar to edit them (their current values are still used).")
+        st.caption(f"{hidden} additional settings in Expert mode.")
 
 
 def reset_section(name, label='Reset to defaults'):

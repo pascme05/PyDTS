@@ -25,7 +25,7 @@ from gui import adapter as A
 from gui.core import files, forms
 from gui.core import viz_results as vr
 from gui.core.config import MODE_TITLES, to_json
-from gui.core.style import table
+from gui.core.style import page_head, table
 
 import os
 import time
@@ -38,19 +38,14 @@ import streamlit as st
 # Page
 #######################################################################################################################
 def page():
-    st.title("Results browser")
-    projects = files.list_projects()
-    if not projects:
-        st.info("No results yet.")
-        return
-    cur = os.path.basename(A.results_root(forms.cfg()))
-    c1, c2 = st.columns([1, 3])
-    with c1:
-        proj = projects[0] if projects == [''] else \
-            st.selectbox("Project", projects, index=projects.index(cur) if cur in projects else 0, key='rb|proj')
-    runs = files.list_runs(proj)
+    page_head("Saved runs", "Select a run to inspect its predictions, figures and files.")
+    root = A.results_root(forms.cfg())
+    runs = [folder for folder in files.list_runs('', root=root)
+            if os.path.isfile(os.path.join(folder, files.GUI_META))]
+    runs.extend(folder for folder in files.list_runs('') if folder != root and os.listdir(folder))
+    runs.sort(key=os.path.getmtime, reverse=True)
     if not runs:
-        st.info("No results folders in this project.")
+        st.info("Your first prediction will appear here.")
         return
 
     rows = []
@@ -62,12 +57,10 @@ def page():
                                                                   time.localtime(os.path.getmtime(f))),
                      'source': 'GUI' if meta else 'script', 'figures': len(rf['figures']),
                      'status': 'error' if meta.get('error') else 'ok'})
-    with c2:
-        st.caption(f"{len(rows)} results folders in {os.path.join(A.RESULTS_DIR, proj)}/ — select a row to open it.")
     sel = table(pd.DataFrame(rows), hide_index=True, on_select='rerun', selection_mode='single-row', key='rb|table',
-                height=260)
+                height=min(260, 40 + 35 * len(rows)))
     idx = sel.selection.rows[0] if sel and sel.selection.rows else 0
-    folder = runs[idx]
+    folder = runs[idx if idx < len(runs) else 0]
     st.subheader(os.path.basename(folder))
 
     run = None

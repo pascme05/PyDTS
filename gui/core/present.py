@@ -32,7 +32,6 @@ import html
 import re
 
 import streamlit as st
-from streamlit.delta_generator_singletons import context_dg_stack
 
 #######################################################################################################################
 # Glossary: abbreviation -> plain explanation (hover text)
@@ -108,15 +107,6 @@ def terms(text):
 #######################################################################################################################
 # Blocks
 #######################################################################################################################
-def answer(sentence, level='good'):
-    """The answer of the result in one plain sentence, coloured by its status (icon + text, not colour alone)."""
-    summary_open()
-    box = {'good': st.success, 'warning': st.warning, 'serious': st.warning, 'critical': st.error}.get(level, st.info)
-    icon = {'good': ':material/check_circle:', 'warning': ':material/warning:', 'serious': ':material/error:',
-            'critical': ':material/cancel:'}.get(level, ':material/info:')
-    box(sentence, icon=icon)
-
-
 def tiles(items, cols=None):
     """
     Key figures as bordered tiles in one row: items = [(plain label, value, hover help[, delta[, delta_color]])].
@@ -213,57 +203,15 @@ def essential(full_value, focus_value):
 # Tabs named by the question they answer
 #######################################################################################################################
 QUESTION = {
-    'Accuracy': "How accurate is the prediction?", 'Time series': "How does the prediction follow the measurement?",
-    'Error': "Where and how large are the errors?", 'Scatter': "Is the model biased over the range?",
-    'Training': "Did the training converge?", 'Features': "Which inputs matter?",
+    'Time series': "Measured and predicted values", 'Accuracy': "Test scores by output",
+    'Error': "Prediction errors", 'Scatter': "Predicted versus measured values",
+    'Training': "Training and validation loss", 'Features': "Which inputs matter most?",
 }
 
-# Short tab labels for names that are questions themselves (the question becomes the panel title)
-LABEL = {}
-
-# One line below the panel title: what the panel shows
 EXPLAIN = {
-    'Accuracy': "Errors per output as computed by PyDTS (src/general/performance.py) on the test data.",
-    'Time series': "Measured and predicted output over the test data; zoom with the range slider.",
-    'Error': "Prediction error ŷ − y over time and its distribution.",
-    'Scatter': "Predicted over measured value; on the diagonal the prediction is exact.",
-    'Training': "Training and validation loss per epoch from the training log (mdl/…/training_log.csv).",
-    'Features': "Feature ranking of PyDTS (Par › rank): importance of every input.",
+    'Error': "Positive values indicate overprediction. Negative values indicate underprediction.",
+    'Scatter': "Points on the diagonal match the measurement.",
 }
-
-
-def _depth():
-    return len(context_dg_stack.get())
-
-
-def result_base():
-    """
-    Start of a result page: marks its nesting level and opens the summary box, which takes everything up to the first
-    tab row (answer, key figures, 'What the result means').
-    """
-    st.session_state['_res_base'] = _depth()
-    st.session_state['_sum_open'] = None
-    summary_open()
-
-
-def summary_open(title="Result in brief", sub="The answer, the key figures and what they mean for the design."):
-    """Opens the first box of a result (answer, key figures, what it means); closed by the next tab row."""
-    ss = st.session_state
-    if ss.get('_sum_open') is not None or ss.get('_res_base') is None or _depth() != ss['_res_base']:
-        return
-    from gui.core.style import panel
-    box = panel(title, sub)
-    box.__enter__()
-    ss['_sum_open'] = _depth()
-
-
-def summary_close():
-    """Closes the summary box if it is open at this level."""
-    ss = st.session_state
-    d = ss.get('_sum_open')
-    if d is not None and _depth() == d:
-        context_dg_stack.set(context_dg_stack.get()[:-1])
-    ss['_sum_open'] = None
 
 
 class _PanelTab:
@@ -308,7 +256,6 @@ def panel_tabs(names, subs=None, titles=None, skip=()):
     names: tab labels (a leading '1 · ' is dropped in the panel title); subs / titles: label -> explanation / title;
     skip: labels that need no Interpretation line (overview, references, inputs) or True for all.
     """
-    summary_close()
     labels = [str(n) for n in names]
     tabs = st.tabs(labels)
     clean = [re.sub(r'^\d+\s*·?\s*', '', n) for n in labels]
@@ -323,9 +270,7 @@ def _base(n):
 
 def qtabs(names):
     """
-    Result tabs: the tab is labelled with the topic (LABEL or the name), its panel is titled with the question it
-    answers (QUESTION) and explained in one line (EXPLAIN).
+    Result tabs share headings and optional guidance for reading the plot.
     """
-    summary_close()
-    tabs = st.tabs([LABEL.get(_base(n), n) for n in names])
+    tabs = st.tabs(names)
     return [_PanelTab(t, n, QUESTION.get(_base(n), n), EXPLAIN.get(_base(n))) for t, n in zip(tabs, names)]

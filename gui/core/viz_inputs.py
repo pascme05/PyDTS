@@ -153,9 +153,8 @@ def dataset_view(cfg, key='ds', choose=True):
         tab.insert(1, 'used', [c in inp if r == 'input' else c in out for c, r in zip(tab['channel'], tab['role'])])
         table(tab, hide_index=True, height=min(460, 38 + 35 * len(tab)))
         nan = int(tab['NaN'].sum())
-        interpretation(f"{n:,} samples at {fmt(fs)} Hz ({dur(n / fs)}). The model maps {len(inp)} inputs to "
-                       f"{len(out)} outputs ({', '.join(out[:6])}{' …' if len(out) > 6 else ''})."
-                       + (f" {nan} missing values will be interpolated by PyDTS." if nan else " No missing values."))
+        if nan:
+            st.warning(f"Check the {nan:,} missing values before running the model.")
 
     # Signals
     with T[1]:
@@ -184,13 +183,8 @@ def dataset_view(cfg, key='ds', choose=True):
             fig.update_yaxes(title_text='outputs', row=2, col=1)
             fig.update_xaxes(title_text=f"t ({tu})", row=2, col=1)
             show(fig, height=520, key=f"{key}|sig")
-        if po:
-            yo = y[po[0]].to_numpy(dtype=float)
-            interpretation(f"{po[0]} spans {fmt(np.nanmin(yo))} … {fmt(np.nanmax(yo))} {D.unit(uy.get(po[0]))}. "
-                           f"A model can only interpolate: operating points outside the training range (higher "
-                           f"losses, other ambient or coolant temperatures) are extrapolated and less reliable.")
-        else:
-            interpretation("Select an output to see its range.")
+        if not (pi or po):
+            st.info("Select a signal to plot.")
 
     # Split
     with T[2]:
@@ -200,8 +194,6 @@ def dataset_view(cfg, key='ds', choose=True):
             st.markdown(f"**Transfer split:** training on {', '.join(r for r, v in role.items() if v == 'training')}, "
                         f"validation on {cfg['Dat'].get('val')}, test on {cfg['Dat'].get('test')} — every dataset "
                         f"is used completely.")
-            interpretation("The test runs on a separate measurement: the errors show how well the model generalises "
-                           "to a new operating cycle — the most honest test of a temperature model.")
         elif sp is None:
             st.markdown(f"**ID based split:** test IDs {cfg['Dat'].get('idT')}, validation IDs "
                         f"{cfg['Dat'].get('idV')}; all other IDs train the model.")
@@ -228,12 +220,11 @@ def dataset_view(cfg, key='ds', choose=True):
             show(fig, key=f"{key}|split")
             if m == 0:
                 rT, rV = float(cfg['Dat']['rT']), float(cfg['Dat']['rV'])
-                interpretation(f"1-fold: the first {fmt(100 * rT)} % train the model (the last {fmt(100 * rV)} % of "
-                               f"them validate it), the last {fmt(100 * (1 - rT))} % "
-                               f"({dur((sp[2][2] - sp[2][1]) / fs)}) test it. The test period is later in time — "
-                               f"check that it contains the operating points you care about (e.g. the hottest "
-                               f"phase)." + (" Shuffling is on: training and test windows interleave and the errors "
-                                             "will be optimistic." if str(cfg['Dat'].get('Shuffle')) == 'True' else ''))
+                if str(cfg['Dat'].get('Shuffle')) == 'True':
+                    interpretation("Shuffling mixes samples across time. The bands show the split proportions.")
+                else:
+                    interpretation(f"PyDTS reserves the final {fmt(100 * (1 - rT))}% of samples for testing "
+                                   f"and uses the last {fmt(100 * rV)}% of the earlier samples for validation.")
             else:
                 interpretation(f"k-fold: {len(sp)} folds of {dur(n / len(sp) / fs)} each; every fold is the test "
                                f"data once and the errors are averaged over the folds.")
@@ -254,10 +245,11 @@ def dataset_view(cfg, key='ds', choose=True):
             show(fig, height=max(320, 26 * len(num) + 120), key=f"{key}|corr")
             Ca = np.nan_to_num(np.abs(C), nan=-1)
             k = np.unravel_index(np.argmax(Ca), C.shape)
-            interpretation(f"Strongest linear relation: {num[k[0]]} → {out[k[1]]} (ρ = {fmt(C[k])}). A low "
-                           f"correlation does not make an input useless — temperatures follow the *history* of the "
-                           f"losses (∝ I²), not their current value; the network learns this from the window, rolled "
-                           f"EWMA features make it explicit.")
+            if Ca[k] >= 0:
+                interpretation(f"{num[k[0]]} and {out[k[1]]} have the strongest linear correlation (ρ = {fmt(C[k])}). "
+                               "Delayed or nonlinear relationships can still matter when correlation is weak.")
+            else:
+                st.info("No finite correlations for the selected channels.")
 
 
 #######################################################################################################################

@@ -23,7 +23,7 @@ steps that are skipped with the current settings are drawn dashed. Add one funct
 # Import libs
 #######################################################################################################################
 from gui import adapter as A
-from gui.core import forms
+from gui.core import forms, style
 
 import streamlit as st
 
@@ -121,7 +121,7 @@ def _pydts(cfg, sub, mode=0):
     if mode == 1:
         f.node('mdl', 'Hyperparameter search', ['Optuna', f"{P.get('model')}"], kind='opt')
     elif mode == 2:
-        f.node('mdl', 'Grid search', ['window × overlap', f"{P.get('model')}"], kind='opt')
+        f.node('mdl', 'Grid search', ['window × sample rate', f"{P.get('model')}"], kind='opt')
     else:
         f.node('mdl', 'Train model' if train else 'Load model', [f"{P.get('solver')} · {P.get('model')}",
                                                                  f"{Md.get('epoch')} epochs, lr {Md.get('lr')}"
@@ -130,16 +130,28 @@ def _pydts(cfg, sub, mode=0):
                             if isinstance(P.get('outMin'), (int, float)) else ''], active=test)
     f.node('res', 'Errors and plots', ['MAE, RMSE, R², MAX', 'feature ranking' if P.get('rank') else ''],
            kind='out', active=test)
-    f.edge('dat', 'split').edge('split', 'pre').edge('pre', 'roll', active=feat in (2, 3))         .edge('roll', 'frm', active=feat in (2, 3)).edge('pre', 'frm').edge('frm', 'feat', active=feat in (1, 3))         .edge('feat', 'mdl', active=feat in (1, 3)).edge('frm', 'mdl').edge('mdl', 'test', active=test)         .edge('test', 'res', active=test)
-    steps = [('Datasets', "the measured time series of data/ (sheets/variables input and output)."),
-             ('Load and split', "src/data/loadData.py separates training, validation and test samples."),
-             ('Pre-processing', "src/preprocess.py normalises with the training statistics, filters and adds noise."),
-             ('Rolled features', "src/general/featuresRoll.py adds EWMA/EWMS low-pass features (thermal memory)."),
-             ('Windows', "src/general/framing.py cuts sliding windows of W samples."),
-             ('Frame features', "src/general/features.py replaces each window by statistics."),
-             ('Model', "src/train.py trains the model (or loads mdl/…); optiHyp / optiGrid search settings."),
-             ('Test', "src/test.py predicts the test windows and scales them back to physical units."),
-             ('Errors and plots', "src/general/performance.py computes the errors shown under Results.")]
+    f.edge('dat', 'split').edge('split', 'pre')
+    f.edge('pre', 'roll', active=feat in (2, 3)).edge('roll', 'frm', active=feat in (2, 3))
+    f.edge('pre', 'frm').edge('frm', 'feat', active=feat in (1, 3))
+    f.edge('feat', 'mdl', active=feat in (1, 3)).edge('frm', 'mdl')
+    f.edge('mdl', 'test', active=test).edge('test', 'res', active=test)
+    steps = [('Split the data', "Keep test measurements separate from the samples used to fit the model."),
+             ('Scale the signals', "Apply the training scale to the input channels.")]
+    if feat in (2, 3):
+        steps.append(('Rolling features', "Summarise how each input has changed over recent samples."))
+    if frame:
+        steps.append(('Form windows', f"Group {P['window']:,} consecutive samples from the same measurement ID."))
+    if feat in (1, 3):
+        steps.append(('Window features', "Calculate statistics for each group of samples."))
+    if mode == 1:
+        steps.append(('Tune the model', "Compare parameter settings on the validation data."))
+    elif mode == 2:
+        steps.append(('Compare windows', "Evaluate each window length and sampling frequency in the grid."))
+    else:
+        action = "Fit the model on the training data." if train else "Load the weights saved for this run name."
+        steps.append((P['model'], action))
+    if test and mode != 1:
+        steps.append(('Evaluate predictions', "Restore the original units and compare each output with its measurements."))
     return f, steps
 
 
@@ -165,13 +177,13 @@ def view(m):
                 st.caption(f"Showing sub-mode {sub}; the configuration runs sub-mode {cur} — change it in "
                            f"*Parameters*.")
     f, steps = WORKFLOWS[m](cfg, sub)
-    c1, c2 = st.columns([3, 2])
-    with c1:
-        st.graphviz_chart(f.dot(), width='content')
-        _legend()
-    with c2:
-        st.markdown("##### What happens")
-        for i, (t, txt) in enumerate(steps, start=1):
-            st.markdown(f"**{i}. {t}** — {txt}")
-        st.caption("The boxes show the settings of the current configuration; change them in *Parameters*, the "
-                   "diagram follows.")
+    with style.panel("From input signals to predictions", icon='account_tree'):
+        c1, c2 = st.columns([5, 3])
+        with c1:
+            with st.container(horizontal_alignment='center'):
+                st.graphviz_chart(f.dot(), width='content')
+            _legend()
+        with c2:
+            with st.container(key='flow-steps'):
+                for title, text in steps:
+                    st.markdown(f"**{title}.** {text}")

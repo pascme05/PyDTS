@@ -43,23 +43,23 @@ from gui.core import config as conf
 from gui.core import forms
 from gui.core import tutorials as tut
 from gui.core import style
-from gui.views import project, inputs, mode, results, docs, tutorials
+from gui.views import docs, home, inputs, mode, project, results, tutorials
 from gui.views.registry import PAGES
 
 #######################################################################################################################
 # Page
 #######################################################################################################################
-_logo = os.path.join(ROOT, A.LOGO) if A.LOGO else ''
+_logo = os.path.join(ROOT, A.LOGO or 'gui/assets/pydts.svg')
 _icon = '_icon'.join(os.path.splitext(_logo)) if _logo else ''
 _icon = _icon if os.path.isfile(_icon) else None
-st.set_page_config(page_title=A.NAME, page_icon=_icon, layout='wide', initial_sidebar_state='expanded')
+st.set_page_config(page_title=A.NAME, page_icon=_icon, layout='wide', initial_sidebar_state='auto')
 if os.path.isfile(_logo):
-    st.logo(_logo, size='large', icon_image=_icon)
+    st.logo(_logo, size='medium', icon_image=_icon)
 forms.cfg()
 st.session_state.setdefault('runs', {})
 st.session_state['_card_n'] = 0                                          # automatic keys restart per run
 for _k, _v in (('_mode_page', False), ('_tools_page', False), ('_hide_n', 0), ('_ptab_depth', 0), ('_panel_n', 0),
-               ('_sum_open', None), ('_res_base', None), ('_interp_n', 0), ('_no_interp', []), ('_sym_pending', []),
+               ('_interp_n', 0), ('_no_interp', []), ('_sym_pending', []),
                ('_tbox_n', 0), ('_tbox_depth', 0)):
     st.session_state[_k] = _v
 st.session_state.setdefault('focus', True)                               # focus mode on by default
@@ -88,35 +88,21 @@ def _import(upload):
         st.sidebar.error(f"Import failed: {e}")
 
 
-with st.sidebar:
-    st.toggle("Focus mode", key='focus', help="On: the results and theory show the answer, the key figures, the main "
-              "chart and the interpretation. Off: also footnotes, secondary tables and the chart explanations.")
-    st.toggle("Expert mode", key='expert', help="Off: only the main parameters that have an effect for the current "
-              "settings are shown. On: all parameters incl. numerics, sub-mode options and inactive ones. Hidden "
-              "parameters keep their values and are used by the simulation.")
-    st.markdown("### :material/tune: Configuration")
-    st.caption(f"Active: **{st.session_state.cfg_name}**")
-
+def _config_controls():
     saved = conf.list_configs()
-    c1, c2 = st.columns([3, 2], vertical_alignment='bottom')
-    with c1:
-        pick = st.selectbox("Saved configs", saved, index=saved.index(st.session_state.cfg_name)
-                            if st.session_state.cfg_name in saved else 0, key='sb|pick')
-    with c2:
-        if st.button("Load", icon=':material/folder_open:', width='stretch', disabled=not saved):
-            forms.set_config(conf.read_config(pick), pick)
-            st.toast(f"Configuration '{pick}' loaded", icon=':material/check:')
-            st.rerun()
+    pick = st.selectbox("Saved configs", saved, index=saved.index(st.session_state.cfg_name)
+                        if st.session_state.cfg_name in saved else 0, key='sb|pick')
+    if st.button("Load", icon=':material/folder_open:', width='stretch', disabled=not saved):
+        forms.set_config(conf.read_config(pick), pick)
+        st.toast(f"Configuration '{pick}' loaded", icon=':material/check:')
+        st.rerun()
 
-    c1, c2 = st.columns([3, 2], vertical_alignment='bottom')
-    with c1:
-        name = st.text_input("Save as", value=st.session_state.cfg_name, key='sb|name')
-    with c2:
-        if st.button("Save", icon=':material/save:', width='stretch', type='primary'):
-            f = conf.save_config(st.session_state.cfg, name)
-            st.session_state.cfg_name = os.path.splitext(os.path.basename(f))[0]
-            st.toast(f"Saved to {A.CONFIG_DIR}/{os.path.basename(f)}", icon=':material/check:')
-            st.rerun()
+    name = st.text_input("Save as", value=st.session_state.cfg_name, key='sb|name')
+    if st.button("Save configuration", icon=':material/save:', width='stretch', type='primary'):
+        f = conf.save_config(st.session_state.cfg, name)
+        st.session_state.cfg_name = os.path.splitext(os.path.basename(f))[0]
+        st.toast(f"Saved to {A.CONFIG_DIR}/{os.path.basename(f)}", icon=':material/check:')
+        st.rerun()
 
     st.download_button("Download JSON", conf.to_json(st.session_state.cfg),
                        file_name=f"{st.session_state.cfg_name}.json", mime='application/json',
@@ -126,7 +112,12 @@ with st.sidebar:
         forms.set_config(conf.default_config(), 'default')
         st.rerun()
 
-    st.divider()
+
+
+def _sidebar_settings():
+    st.toggle("Focus mode", key='focus', help="Hide extra tables, chart explanations and footnotes.")
+    st.toggle("Expert mode", key='expert', help="Show the full workflow, all parameters, data inspection, theory and detailed results.")
+
     runs = st.session_state.runs
     if runs:
         st.markdown("**Runs in this session**")
@@ -135,13 +126,11 @@ with st.sidebar:
             st.caption(f"{icon} {conf.MODE_TITLES[m]} · {r['time'][11:]} · {r['duration']:.0f} s")
 
 
-#######################################################################################################################
 # Navigation
-#######################################################################################################################
 multi = len(A.MODES) > 1
 PAGES.update({m: st.Page(mode.make_page(m), title=f"{m} · {d['title']}" if multi else d['title'], icon=d['icon'],
                          url_path=f"mode{m}") for m, d in A.MODES.items()})
-PAGES['results'] = st.Page(results.page, title='Results browser', icon=':material/folder_data:', url_path='results')
+PAGES['results'] = st.Page(results.page, title='Saved runs', icon=':material/folder_data:', url_path='results')
 TOOLS = {}
 for _url, (_mod, _title, _icon) in A.TOOLS.items():
     try:
@@ -150,17 +139,37 @@ for _url, (_mod, _title, _icon) in A.TOOLS.items():
         PAGES[_url] = TOOLS[_url]
     except ImportError as _e:                                         # a tool page that is not available is skipped
         st.sidebar.caption(f"{_title}: {_e}")
-pages = {
-    'Project': [st.Page(project.page, title='Setup', icon=':material/settings:', default=True),
-                st.Page(inputs.page, title='Input data', icon=':material/table_chart:', url_path='data')],
-    'Operating modes' if multi else 'Simulation': [PAGES[m] for m in A.MODES],
-    'Theory & Tools': list(TOOLS.values()),
-    'Results': [PAGES['results']],
-    'Help': ([st.Page(tutorials.page, title='Tutorials', icon=':material/school:', url_path='tutorials')]
-             if tut.TUTORIALS else []) +
-            [st.Page(docs.page, title='Documentation', icon=':material/menu_book:', url_path='docs')],
-}
-st.navigation(pages, expanded=True).run()
-st.markdown(f"<div style='margin-top:3rem;padding-top:.6rem;border-top:1px solid rgba(128,128,128,.25);"
-            f"font-size:.78rem;opacity:.65;text-align:center'>{A.NAME} — {A.TITLE} · "
-            f"{getattr(A, 'COPYRIGHT', '')}</div>", unsafe_allow_html=True)
+PAGES['home'] = st.Page(home.page, title='Start', icon=':material/home:', default=True)
+PAGES['setup'] = st.Page(project.page, title='Project setup', icon=':material/settings:', url_path='setup')
+PAGES['data'] = st.Page(inputs.page, title='Input data', icon=':material/table_chart:', url_path='data')
+PAGES['docs'] = st.Page(docs.page, title='Documentation', icon=':material/menu_book:', url_path='docs')
+if tut.TUTORIALS:
+    PAGES['tutorials'] = st.Page(tutorials.page, title='Tutorials', icon=':material/school:', url_path='tutorials')
+
+page = st.navigation(list(PAGES.values()), position='hidden')
+with st.sidebar:
+    with st.container(key='workbench-nav'):
+        st.page_link(PAGES['home'])
+        st.html('<div class="nav-group">Project</div>')
+        st.page_link(PAGES[0], label="Model prediction", icon=':material/monitoring:')
+        for key in ('setup', 'data', 'results'):
+            st.page_link(PAGES[key])
+        st.html('<div class="nav-group">Optimisation</div>')
+        st.page_link(PAGES[1], label="Hyperparameters")
+        st.page_link(PAGES[2], label="Window grid")
+        if TOOLS:
+            with st.expander("Theory & tools", icon=':material/construction:', expanded=page in TOOLS.values()):
+                for tool in TOOLS.values():
+                    st.page_link(tool)
+        help_pages = [PAGES[k] for k in ('tutorials', 'docs') if k in PAGES]
+        with st.expander("Help", icon=':material/help:', expanded=page in help_pages):
+            for help_page in help_pages:
+                st.page_link(help_page)
+
+    st.html('<div class="nav-group">Configuration</div>')
+    with st.expander(st.session_state.cfg_name, icon=':material/tune:'):
+        _config_controls()
+    st.html('<div class="nav-group">View</div>')
+    _sidebar_settings()
+
+page.run()

@@ -23,7 +23,7 @@ split and correlation (gui/core/viz_inputs.dataset_view).
 #######################################################################################################################
 import streamlit as st
 
-from gui.core import forms
+from gui.core import forms, style
 from gui.core import viz_inputs as vi
 
 
@@ -31,8 +31,10 @@ from gui.core import viz_inputs as vi
 # Page
 #######################################################################################################################
 def page():
-    st.title("Input data")
-    st.caption("Datasets in data/: xlsx/csv with the sheets input, output and units, or mat files with input, output, "
-               "labelInp, labelOut, unitInp and unitOut (both with the columns time and id). The datasets of the "
-               "configuration are listed first; the file type is set under Data › File type.")
+    style.page_head("Input data", "Inspect signals, data splits, and correlations. Datasets in the active "
+                    "configuration are listed first.")
+    with st.expander("Supported data formats", icon=':material/description:'):
+        st.markdown("Use XLSX datasets with input, output, and units tables, or MAT files with input, output, "
+                    "labelInp, labelOut, unitInp, and unitOut. Include time and ID columns in the input and output "
+                    "tables. Choose the file type in Model prediction under Inputs (Predict in Expert mode).")
     vi.dataset_view(forms.cfg(), key='in')
