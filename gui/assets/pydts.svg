@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="116" height="32" viewBox="0 0 116 32" role="img" aria-label="PyDTS">
+  <rect x="1" y="1" width="30" height="30" rx="8" fill="#dceafb"/>
+  <path d="M5 18h5l4-8 5 13 4-8h4" fill="none" stroke="#1c5cab" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="40" y="23" fill="#182c43" font-family="system-ui,sans-serif" font-size="21" font-weight="700">PyDTS</text>
+</svg>
